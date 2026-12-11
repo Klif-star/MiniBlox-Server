@@ -1,0 +1,34 @@
+const { send, guard } = require('../lib/common');
+
+// GET /api/asset?id=123   (opsional header: x-roblox-cookie = .ROBLOSECURITY)
+// Mengunduh file aset (mis. Model Creator Store, format biner .rbxm) dan mengirimnya sebagai base64.
+const MAX = 3300000; // ~4,4 MB setelah base64, di bawah batas respons Vercel
+module.exports = async (req, res) => {
+  if (!guard(req, res)) return;
+  if (req.method !== 'GET') return send(res, 405, { error: 'Gunakan GET' });
+  const id = String(req.query.id || '');
+  if (!/^\d{1,16}$/.test(id)) return send(res, 400, { error: 'id tidak valid' });
+  const ck = String(req.headers['x-roblox-cookie'] || '').replace(/^\.?ROBLOSECURITY=/i, '').replace(/;.*$/, '').trim();
+  const headers = { Accept: 'application/json', 'User-Agent': 'Roblox/WinInet' };
+  if (ck) headers.Cookie = '.ROBLOSECURITY=' + ck;
+
+  let meta, status = 0;
+  try {
+    const r = await fetch('https://assetdelivery.roblox.com/v2/assetId/' + id, { headers });
+    status = r.status;
+    meta = await r.json().catch(() => null);
+  } catch (e) { return send(res, 502, { error: 'Tidak bisa menghubungi Roblox' }); }
+  if (status === 401 || status === 403) return send(res, 403, { error: 'Roblox menolak akses aset', robloxStatus: status, detail: ck ? 'Aset ini tidak boleh diunduh dengan akunmu' : 'Login cookie diperlukan untuk mengunduh aset ini' });
+  if (status < 200 || status >= 300 || !meta) return send(res, 502, { error: 'Roblox menolak permintaan', robloxStatus: status, detail: (meta && (meta.message || (meta.errors && meta.errors[0] && meta.errors[0].message))) || null });
+  const loc = meta.locations && meta.locations[0] && meta.locations[0].location;
+  if (!loc) return send(res, 502, { error: 'Aset tidak punya lokasi unduhan', robloxStatus: status, detail: JSON.stringify(meta).slice(0, 160) });
+
+  let buf;
+  try {
+    const f = await fetch(loc);
+    if (!f.ok) return send(res, 502, { error: 'Gagal mengunduh file aset', robloxStatus: f.status });
+    buf = Buffer.from(await f.arrayBuffer());
+  } catch (e) { return send(res, 502, { error: 'Gagal mengunduh file aset' }); }
+  if (buf.length > MAX) return send(res, 413, { error: 'File aset terlalu besar untuk Vercel (' + Math.round(buf.length / 1024) + ' KB)' });
+  send(res, 200, { id, size: buf.length, base64: buf.toString('base64') });
+};
