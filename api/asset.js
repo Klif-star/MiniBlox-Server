@@ -14,13 +14,16 @@ module.exports = async (req, res) => {
 
   let meta, status = 0;
   try {
-    const r = await fetch('https://assetdelivery.roblox.com/v2/assetId/' + id, { headers });
+    const key = process.env.ROBLOX_API_KEY;
+    let r = null;
+    if (key) r = await fetch('https://apis.roblox.com/asset-delivery-api/v1/assetId/' + id, { headers: { 'x-api-key': key } });
+    if (!r || (!r.ok && ck)) r = await fetch('https://assetdelivery.roblox.com/v2/assetId/' + id, { headers });
     status = r.status;
     meta = await r.json().catch(() => null);
   } catch (e) { return send(res, 502, { error: 'Tidak bisa menghubungi Roblox' }); }
-  if (status === 401 || status === 403) return send(res, 403, { error: 'Roblox menolak akses aset', robloxStatus: status, detail: ck ? 'Aset ini tidak boleh diunduh dengan akunmu' : 'Login cookie diperlukan untuk mengunduh aset ini' });
+  if (status === 401 || status === 403) return send(res, 403, { error: 'Roblox menolak akses aset', robloxStatus: status, detail: ck ? 'Aset ini tidak boleh diunduh dengan akunmu' : 'Tambahkan izin legacy-asset:manage pada API key, atau login cookie' });
   if (status < 200 || status >= 300 || !meta) return send(res, 502, { error: 'Roblox menolak permintaan', robloxStatus: status, detail: (meta && (meta.message || (meta.errors && meta.errors[0] && meta.errors[0].message))) || null });
-  const loc = meta.locations && meta.locations[0] && meta.locations[0].location;
+  const loc = meta.location || (meta.locations && meta.locations[0] && meta.locations[0].location);
   if (!loc) return send(res, 502, { error: 'Aset tidak punya lokasi unduhan', robloxStatus: status, detail: JSON.stringify(meta).slice(0, 160) });
 
   let buf;
