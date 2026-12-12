@@ -21,10 +21,13 @@ module.exports = async (req, res) => {
   const userId = String(req.query.userId || '');
   if (!/^\d{1,15}$/.test(userId)) return send(res, 400, { error: 'userId tidak valid' });
 
+  const key = process.env.ROBLOX_API_KEY;
+  if (!key) return send(res, 500, { error: 'ROBLOX_API_KEY belum diatur di Vercel' });
   let t;
-  try { t = await rbx('https://thumbnails.roblox.com/v1/users/avatar-3d?userId=' + userId); }
+  try { t = await rbx('https://thumbnails.roblox.com/v1/users/avatar-3d?userId=' + userId, { headers: { 'x-api-key': key } }); }
   catch (e) { return send(res, 502, { error: 'Tidak bisa menghubungi Roblox' }); }
-  const d = t.data;
+  const d = t.data && (Array.isArray(t.data.data) ? t.data.data[0] : t.data);
+  if (t.status === 401 || t.status === 403) return send(res, 502, { error: 'API key butuh izin thumbnails (read)', robloxStatus: t.status });
   if (!t.ok || !d) return send(res, 502, { error: 'Roblox menolak permintaan', robloxStatus: t.status });
   if (d.state !== 'Completed' || !d.imageUrl) return send(res, 202, { state: d.state || 'Pending' });
 
