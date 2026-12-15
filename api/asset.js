@@ -32,6 +32,12 @@ module.exports = async (req, res) => {
     if (!f.ok) return send(res, 502, { error: 'Gagal mengunduh file aset', robloxStatus: f.status });
     buf = Buffer.from(await f.arrayBuffer());
   } catch (e) { return send(res, 502, { error: 'Gagal mengunduh file aset' }); }
-  if (buf.length > MAX) return send(res, 413, { error: 'File aset terlalu besar untuk Vercel (' + Math.round(buf.length / 1024) + ' KB)' });
-  send(res, 200, { id, size: buf.length, base64: buf.toString('base64') });
+  // Tanpa ?part= : perilaku lama (satu respons). Dengan ?part=N : file dipotong per MAX byte agar model besar tetap bisa diunduh.
+  if (req.query.part === undefined) {
+    if (buf.length > MAX) return send(res, 413, { error: 'File aset terlalu besar untuk Vercel (' + Math.round(buf.length / 1024) + ' KB)', parts: Math.ceil(buf.length / MAX), detail: 'Gunakan klien Kvrox terbaru (unduh per bagian)' });
+    return send(res, 200, { id, size: buf.length, base64: buf.toString('base64') });
+  }
+  const part = parseInt(req.query.part, 10), parts = Math.max(1, Math.ceil(buf.length / MAX));
+  if (!(part >= 0) || part >= parts) return send(res, 400, { error: 'part di luar rentang', parts });
+  send(res, 200, { id, size: buf.length, part, parts, base64: buf.subarray(part * MAX, (part + 1) * MAX).toString('base64') });
 };
